@@ -1,0 +1,72 @@
+services:
+  db:
+    image: mysql:8.0
+    container_name: koperasi-db-prod
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE:-koperasi-app}
+      MYSQL_USER: ${DB_USERNAME:-koperasi}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-secret}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-rootpassword}
+    volumes:
+      - mysql_prod_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    build:
+      context: ./koperasi-backend
+      dockerfile: Dockerfile
+      target: prod
+    container_name: koperasi-backend-prod
+    restart: unless-stopped
+    environment:
+      APP_NAME: ${APP_NAME:-KoperasiApp}
+      APP_ENV: production
+      APP_DEBUG: "false"
+      # Wajib diisi di file .env (salin dari .env.docker.example) sebelum deploy!
+      APP_KEY: ${APP_KEY:?Isi APP_KEY di file .env terlebih dahulu (lihat .env.docker.example)}
+      APP_URL: ${APP_URL:-http://localhost:8080}
+      LOG_CHANNEL: stderr
+      LOG_LEVEL: warning
+      DB_CONNECTION: mysql
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_DATABASE: ${DB_DATABASE:-koperasi-app}
+      DB_USERNAME: ${DB_USERNAME:-koperasi}
+      DB_PASSWORD: ${DB_PASSWORD:-secret}
+      SESSION_DRIVER: database
+      CACHE_STORE: database
+      QUEUE_CONNECTION: database
+      RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
+      AUTO_SEED: ${AUTO_SEED:-true}
+    volumes:
+      - backend_storage:/var/www/html/storage/app/public
+    depends_on:
+      db:
+        condition: service_healthy
+
+  nginx:
+    build:
+      context: ./koperasi-frontend
+      dockerfile: Dockerfile
+      target: prod
+      args:
+        VITE_API_URL: /api
+        VITE_APP_BASE_NAME: /
+    container_name: koperasi-web-prod
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:80"
+    volumes:
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - backend_storage:/var/www/html/storage/app/public:ro
+    depends_on:
+      - backend
+
+volumes:
+  mysql_prod_data:
+  backend_storage:
